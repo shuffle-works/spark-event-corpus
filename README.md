@@ -309,4 +309,4 @@ says what was cached.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The generated logs live in the data repo and carry their own terms.
+FSL-1.1-MIT, see [LICENSE](LICENSE). The generated logs live in the data repo and carry their own terms.
