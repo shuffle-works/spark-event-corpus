@@ -12,6 +12,10 @@ from corpus.matrix import (
     event_log_runs,
     failure_runs,
     pairwise_runs,
+    SHOWCASE_COMPOSE_OVERRIDE,
+    SHOWCASE_SCENARIOS,
+    SHOWCASE_WORKERS,
+    showcase_runs,
 )
 
 EXPECTED_TAGS = {
@@ -186,3 +190,33 @@ def test_dml_scenarios_stay_out_of_the_other_families():
     dml_ids = {s.id for s in DML_SCENARIOS}
     others = {s.id for s in PAIRWISE_SCENARIOS + FAILURE_SCENARIOS + CACHE_SCENARIOS + EVENT_LOG_SCENARIOS}
     assert not dml_ids & others
+
+
+def test_showcase_scenario_runs_a_skewed_join_on_the_capped_cluster():
+    (scenario,) = SHOWCASE_SCENARIOS
+    config = scenario.config
+    assert config["skew"] == "injected"
+    assert config["dynamic_allocation"] is False
+    assert config["workers"] == SHOWCASE_WORKERS
+    assert config["compose_override"] == SHOWCASE_COMPOSE_OVERRIDE
+    assert {"UTIL", "SPILL"} <= set(scenario.targets_detectors)
+    assert not set(scenario.known_misses) & set(scenario.targets_detectors)
+
+
+def test_showcase_scenario_stays_out_of_the_other_families():
+    others = {
+        s.id for s in PAIRWISE_SCENARIOS + FAILURE_SCENARIOS + CACHE_SCENARIOS
+        + EVENT_LOG_SCENARIOS + DML_SCENARIOS
+    }
+    assert not {s.id for s in SHOWCASE_SCENARIOS} & others
+
+
+def test_showcase_runs_fills_in_latest_version():
+    runs = showcase_runs("4.2.0")
+    assert [r.id for r in runs] == [s.id for s in SHOWCASE_SCENARIOS]
+    assert all(r.spark_version == "4.2.0" and r.table_format == "parquet" for r in runs)
+
+
+def test_showcase_runs_carry_the_skew_known_miss():
+    (run,) = showcase_runs("4.2.0")
+    assert set(run.known_misses) == {"SKEW"}

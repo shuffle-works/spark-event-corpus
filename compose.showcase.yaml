@@ -1,0 +1,45 @@
+# Override for the showcase scenario (see README): five single-core executors
+# on a cluster capped at 2 CPUs and about 6 GB in total, so a run of tens of
+# minutes leaves the host responsive. Used as `-f compose.yaml -f
+# compose.showcase.yaml`; the run's config names it as compose_override.
+#
+# CPU limits: 5 x 0.3 (workers) + 0.1 (master) + 0.4 (driver) = 2.0.
+# Memory limits: 5 x 900m + 320m + 1g = about 5.8 GB. An executor's 512m heap
+# plus the JVM's own overhead and the 128m Worker daemon fit in 900m.
+x-worker: &worker
+  image: "apache/spark:${SPARK_VERSION}"
+  entrypoint: ["/bin/sh", "-c", "sleep ${WORKER_START_DELAY}; exec /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 --cores 1 --memory 640m"]
+  depends_on: [spark-master]
+  environment:
+    SPARK_DAEMON_MEMORY: 128m
+  volumes:
+    - ${EVENT_LOG_DIR}:/tmp/spark-events
+    - ${WORKLOAD_OUTPUT_DIR}:/tmp/spark-workload-output
+  deploy:
+    resources:
+      limits:
+        cpus: "0.3"
+        memory: 900m
+
+services:
+  spark-master:
+    environment:
+      SPARK_DAEMON_MEMORY: 128m
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: 320m
+
+  spark-worker-1: *worker
+  spark-worker-2: *worker
+  spark-worker-3: *worker
+  spark-worker-4: *worker
+  spark-worker-5: *worker
+
+  spark-submit:
+    deploy:
+      resources:
+        limits:
+          cpus: "0.4"
+          memory: 1g

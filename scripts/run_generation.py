@@ -27,8 +27,14 @@ from corpus.matrix import (
     event_log_runs,
     failure_runs,
     pairwise_runs,
+    showcase_runs,
 )
-from corpus.orchestration import compose_services_for, env_for_run, expected_submit_exit_code
+from corpus.orchestration import (
+    compose_args_for,
+    compose_services_for,
+    env_for_run,
+    expected_submit_exit_code,
+)
 from corpus.table_formats import UnknownTableFormatMapping
 from corpus.tagging import generation_tag_for
 from corpus.validate import log_layout, validate_event_log
@@ -47,8 +53,9 @@ CATALOG_PATH = REPO_ROOT / "index.json"
 
 def run_one(run: Run, event_log_dir: Path, workload_output_dir: Path) -> Path:
     env = {**os.environ, **env_for_run(run, event_log_dir, workload_output_dir)}
+    compose = ["docker", "compose", *compose_args_for(run)]
     subprocess.run(
-        ["docker", "compose", "up", "-d", *compose_services_for(run)],
+        [*compose, "up", "-d", *compose_services_for(run)],
         cwd=REPO_ROOT, env=env, check=True,
     )
     try:
@@ -57,7 +64,7 @@ def run_one(run: Run, event_log_dir: Path, workload_output_dir: Path) -> Path:
         # other way.
         expected_exit = expected_submit_exit_code(run)
         submit = subprocess.run(
-            ["docker", "compose", "run", "--rm", "spark-submit"], cwd=REPO_ROOT, env=env
+            [*compose, "run", "--rm", "spark-submit"], cwd=REPO_ROOT, env=env
         )
         if submit.returncode != expected_exit:
             raise RuntimeError(
@@ -71,13 +78,13 @@ def run_one(run: Run, event_log_dir: Path, workload_output_dir: Path) -> Path:
         # overridden to chmod) so validate/copy below can read it back.
         subprocess.run(
             [
-                "docker", "compose", "run", "--rm", "--no-deps", "--user", "root",
+                *compose, "run", "--rm", "--no-deps", "--user", "root",
                 "--entrypoint", "chmod", "spark-submit", "-R", "a+rwX", "/tmp/spark-events",
             ],
             cwd=REPO_ROOT, env=env, check=True,
         )
     finally:
-        subprocess.run(["docker", "compose", "down"], cwd=REPO_ROOT, env=env, check=True)
+        subprocess.run([*compose, "down"], cwd=REPO_ROOT, env=env, check=True)
         # workload_output_dir only exists as a host bind mount so Delta's
         # post-commit read-back can see it from every container (see the
         # comment where it's created in main()); once the containers are
@@ -175,6 +182,7 @@ def main() -> None:
         + cache_runs(scenario_version)
         + event_log_runs(scenario_version)
         + dml_runs(scenario_version)
+        + showcase_runs(scenario_version)
     )
 
     # Restarts must not re-attempt runs a prior invocation already finished

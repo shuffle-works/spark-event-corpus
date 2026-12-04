@@ -105,3 +105,54 @@ def test_every_worker_waits_out_the_start_delay():
     cold-start rows get by holding every worker back."""
     for service in WORKER_CORES:
         assert worker_shell_command(service).startswith("sleep ${WORKER_START_DELAY}; exec "), service
+
+
+SHOWCASE_PATH = COMPOSE_PATH.parent / "compose.showcase.yaml"
+SHOWCASE_TEXT = SHOWCASE_PATH.read_text()
+SHOWCASE_SERVICES = yaml.safe_load(SHOWCASE_TEXT)["services"]
+# The showcase cluster's budget on a shared laptop: 2 CPUs and about 6 GB.
+SHOWCASE_MAX_CPUS = 2.0
+SHOWCASE_MAX_MEMORY_MB = 6 * 1024
+
+
+def interpolated_variables(node) -> set[str]:
+    if isinstance(node, dict):
+        return set().union(*map(interpolated_variables, node.values()))
+    if isinstance(node, list):
+        return set().union(*map(interpolated_variables, node))
+    if isinstance(node, str):
+        return set(re.findall(r"\$\{?(\w+)", node.replace("$$", "")))
+    return set()
+
+
+def test_every_showcase_variable_is_produced_by_env_for_run():
+    referenced = interpolated_variables(yaml.safe_load(SHOWCASE_TEXT))
+    assert referenced, "expected compose.showcase.yaml to interpolate at least one variable"
+    produced = set(env_for_run(representative_run(), Path("/tmp/x"), Path("/tmp/y")))
+    assert referenced - produced == set()
+
+
+def test_showcase_services_cover_every_worker_a_run_starts():
+    from corpus.matrix import SHOWCASE_WORKERS
+
+    workers = {name for name in SHOWCASE_SERVICES if name.startswith("spark-worker-")}
+    assert workers == {f"spark-worker-{i}" for i in range(1, SHOWCASE_WORKERS + 1)}
+
+
+def test_showcase_cluster_stays_within_its_cpu_and_memory_budget():
+    def to_mb(memory: str) -> float:
+        return float(memory[:-1]) * (1024 if memory.endswith("g") else 1)
+
+    limits = [s["deploy"]["resources"]["limits"] for s in SHOWCASE_SERVICES.values()]
+    assert sum(float(limit["cpus"]) for limit in limits) <= SHOWCASE_MAX_CPUS
+    assert sum(to_mb(limit["memory"]) for limit in limits) <= SHOWCASE_MAX_MEMORY_MB
+
+
+def test_showcase_workers_advertise_one_core_and_bounded_memory():
+    for name, service in SHOWCASE_SERVICES.items():
+        if not name.startswith("spark-worker-"):
+            continue
+        args = shlex.split(service["entrypoint"][2].split("; exec ", 1)[1])
+        assert args[args.index("--cores") + 1] == "1", name
+        assert "--memory" in args, name
+        assert service["entrypoint"][2].startswith("sleep ${WORKER_START_DELAY}; exec "), name

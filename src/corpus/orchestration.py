@@ -85,12 +85,18 @@ def scenario_confs_for(run: Run) -> str:
 
 
 def compose_services_for(run: Run) -> list[str]:
-    """The cluster services to bring up before spark-submit: two workers, or
-    three for runs whose config sets third_worker."""
-    services = ["spark-master", "spark-worker-1", "spark-worker-2"]
-    if run.config.get("third_worker", False):
-        services.append("spark-worker-3")
-    return services
+    """The cluster services to bring up before spark-submit: two workers, three
+    for runs whose config sets third_worker, or the number a run's config sets
+    as workers."""
+    workers = run.config.get("workers", 3 if run.config.get("third_worker", False) else 2)
+    return ["spark-master", *(f"spark-worker-{i}" for i in range(1, workers + 1))]
+
+
+def compose_args_for(run: Run) -> list[str]:
+    """The `docker compose` arguments that select the compose files: the
+    default one, or that plus the override file a run's config names."""
+    override = run.config.get("compose_override")
+    return ["-f", "compose.yaml", "-f", override] if override else []
 
 
 def packages_for(run: Run) -> str:
