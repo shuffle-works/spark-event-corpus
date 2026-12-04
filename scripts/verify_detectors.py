@@ -59,10 +59,15 @@ def main() -> int:
         "--data-repo", type=Path, default=DEFAULT_DATA_REPO,
         help="spark-event-corpus-data clone holding the logs (default: sibling of this repo)",
     )
+    parser.add_argument(
+        "--only", metavar="ID", help="check only the entry with this id"
+    )
     args = parser.parse_args()
 
     entries = load_catalog(CATALOG_PATH)
-    results = verify_entries(entries, args.data_repo, analyze)
+    results = verify_entries(
+        entries, args.data_repo, analyze, only=args.only
+    )
     save_catalog(CATALOG_PATH, entries)
 
     by_id = {e["id"]: e for e in entries}

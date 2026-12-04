@@ -4,6 +4,7 @@ from corpus.matrix import Run
 from corpus.orchestration import (
     DEFAULT_ROW_COUNT,
     KILLED_RUN_EXIT_CODE,
+    compose_args_for,
     compose_services_for,
     env_for_run,
     dml_mode_for,
@@ -86,6 +87,18 @@ def test_env_for_run_passes_a_rows_scale_knobs_through():
 def test_compose_services_for_adds_the_third_worker_only_when_asked():
     assert compose_services_for(make_run()) == ["spark-master", "spark-worker-1", "spark-worker-2"]
     assert compose_services_for(make_run(third_worker=True))[-1] == "spark-worker-3"
+
+
+def test_compose_services_for_follows_a_runs_worker_count():
+    services = compose_services_for(make_run(workers=5))
+    assert services == ["spark-master", *(f"spark-worker-{i}" for i in range(1, 6))]
+
+
+def test_compose_args_for_adds_the_override_file_only_when_named():
+    assert compose_args_for(make_run()) == []
+    assert compose_args_for(make_run(compose_override="compose.showcase.yaml")) == [
+        "-f", "compose.yaml", "-f", "compose.showcase.yaml"
+    ]
 
 
 def test_env_for_run_includes_both_bind_mount_dirs():

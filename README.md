@@ -83,17 +83,17 @@ do not carry a version; changing `SCENARIO_SPARK_LINE` means regenerating them
 prints where the pinned set differs from the Apache dist listing (newer patch,
 unpinned minor, pinned patch missing from the listing) and generates nothing.
 
-### Expect 34 generated runs, not 35
+### Expect 35 generated runs, not 36
 
 `run_generation.py` covers four Spark minor lines (3.5, 4.0, 4.1, 4.2) times
 three table formats = 12 baselines, plus 7 pairwise scenario runs, 4 failure
 scenario runs and 2 cache scenario runs on the scenario line (4.2) = 25, plus 5
-event-log and 5 Delta DML scenario runs (see below) = 35. One of
+event-log and 5 Delta DML scenario runs (see below), plus 1 showcase run = 36. One of
 those, **Spark 4.2 + Iceberg, is deliberately skipped**: Iceberg has not
 published a Spark 4.2 runtime artifact yet, so there is nothing to run
 against. The script prints
 `SKIPPED: ... no upstream table-format artifact available yet` and continues.
-A 34-of-35 count is the expected outcome, not a failure. It becomes 35 on its
+A 35-of-36 count is the expected outcome, not a failure. It becomes 36 on its
 own once upstream Iceberg ships that artifact and `TABLE_FORMAT_ARTIFACTS` in
 `src/corpus/table_formats.py` gains a `4.2` to `iceberg` entry.
 
@@ -123,9 +123,9 @@ not fire (each is printed as `MISSED`), `2` at least one log could not be
 checked (missing, checksum mismatch, or analyzer failure). `index.json` is
 rewritten either way.
 
-Against sparkforensics-cli 0.2.4, 43 of the 45 targeted scenario and tag
-pairs fire, so the script currently exits `1`. Every pairwise and failure
-scenario target fires; the two misses are the cache runs, which target `CSTOR`
+Against sparkforensics-cli 0.2.4, 48 of the 50 targeted scenario and tag
+pairs fire, so the script currently exits `1`. Every pairwise, failure and
+showcase target fires; the two misses are the cache runs, which target `CSTOR`
 as rebuilt on `SparkListenerBlockUpdated` events, which 0.2.4 predates. A tag
 listed under an entry's `known_misses` is not a target, so it never counts as
 missed.
@@ -306,6 +306,31 @@ says what was cached.
 |---|---|---|
 | `cache-memory-only` | `MEMORY_ONLY` | partitions that do not fit are dropped, so only some stay cached |
 | `cache-memory-and-disk` | `MEMORY_AND_DISK` | partitions that do not fit are written to disk instead |
+
+## The showcase scenario
+
+One more standalone run (`SHOWCASE_SCENARIOS` in `src/corpus/matrix.py`) is
+sized so sparkforensics reports its findings in core-hours. It is the
+`showcase-sample` log, the sample run for the sparkforensics site.
+
+It runs 400M fact rows with one hot key holding 80% of them, on five
+single-core executors with static allocation. `compose.showcase.yaml` caps
+the whole cluster at 2 CPUs and about 6 GB, so the run takes about 23 minutes
+and leaves the host responsive: pass it to `docker compose` after
+`compose.yaml` (the run's `compose_override`). The hot key's reduce task runs
+alone for about 20 minutes, spills about 10 GB and holds a 1.6 GB shuffle
+partition, while the other four executors sit idle. The analyzer reports 70%
+of the allocated core-time as idle (1.3 core-h), plus `SPILL`, `SHFL`,
+`PART`, `STRAG` and `HOST`.
+
+Two Spark confs keep the run alive on a 512m executor heap: the hot task spills
+about 150 files, and merging them opens a reader per file, which runs out of
+heap unless sorter read-ahead is off and execution gets 90% of the unified
+pool. `SKEW` is a known miss: the hot task is one of 200, so there is no
+spread for the detector to measure.
+
+Generate only this run with `--only showcase-sample`, and check only its
+detector tags with `verify_detectors.py --only showcase-sample`.
 
 ## License
 

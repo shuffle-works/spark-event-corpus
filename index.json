@@ -1578,5 +1578,57 @@
     "spark_version": "4.2.0",
     "table_format": "delta",
     "targets_detectors": []
+  },
+  {
+    "checksum": "sha256:8ecfc5ac7d8d07cbe151b592676c8a87f2f9574f749b24ac7e57e86a86907af1",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "compose_override": "compose.showcase.yaml",
+      "dynamic_allocation": false,
+      "payload_columns": 0,
+      "row_count": 400000000,
+      "shuffle_partitions": 200,
+      "skew": "injected",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.default.parallelism": "40",
+        "spark.driver.memory": "640m",
+        "spark.executor.memory": "512m",
+        "spark.memory.fraction": "0.9",
+        "spark.memory.storageFraction": "0.0",
+        "spark.unsafe.sorter.spill.read.ahead.enabled": "false"
+      },
+      "speculation": false,
+      "workers": 5
+    },
+    "data_repo_tag": "v2026-12-04",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "HOST",
+      "MEM",
+      "PART",
+      "SHFL",
+      "SPILL",
+      "STRAG",
+      "UTIL"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "showcase-sample",
+    "path": "logs/showcase-sample.ndjson",
+    "scenario": "showcase-sample",
+    "size_bytes": 2926341,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "UTIL",
+      "SPILL",
+      "SHFL",
+      "STRAG",
+      "PART"
+    ]
   }
 ]

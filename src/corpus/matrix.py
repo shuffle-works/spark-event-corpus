@@ -440,6 +440,66 @@ DML_SCENARIOS: list[ScenarioTemplate] = [
 ]
 
 
+# One standalone run sized for the sparkforensics site's sample log: five
+# single-core executors (compose.showcase.yaml) on 3 CPUs and about 6 GB, a
+# join with one hot key holding 80% of the fact table, and static allocation.
+# The hot key's reduce task runs alone for most of the run while the other
+# executors sit idle, so the analyzer reports skew, spill, a straggler and idle
+# capacity worth core-hours, from a run the host can carry for tens of minutes.
+SHOWCASE_COMPOSE_OVERRIDE = "compose.showcase.yaml"
+SHOWCASE_WORKERS = 5
+# The hot reduce task sorts hundreds of millions of rows in the executor's
+# execution memory and spills a 128 MiB file per fill, about 150 of them.
+# Merging the spills opens a reader per file, and with read-ahead on each
+# reader allocates two 1 MB buffers, which exhausts the 512m heap (the
+# executor dies with an OutOfMemoryError, exit code 52). Read-ahead off halves
+# that, and execution gets 90% of the unified pool and no storage reserve.
+SHOWCASE_SPARK_CONFS = {
+    "spark.executor.memory": "512m",
+    "spark.driver.memory": "640m",
+    "spark.default.parallelism": "40",
+    "spark.memory.fraction": "0.9",
+    "spark.memory.storageFraction": "0.0",
+    "spark.unsafe.sorter.spill.read.ahead.enabled": "false",
+}
+SHOWCASE_SCENARIOS: list[ScenarioTemplate] = [
+    ScenarioTemplate(
+        id="showcase-sample",
+        config={
+            **BASELINE_CONFIG,
+            "dynamic_allocation": False,
+            "aqe": False,
+            "skew": "injected",
+            "row_count": 400_000_000,
+            "payload_columns": 0,
+            "workers": SHOWCASE_WORKERS,
+            "compose_override": SHOWCASE_COMPOSE_OVERRIDE,
+            "spark_confs": dict(SHOWCASE_SPARK_CONFS),
+        },
+        targets_detectors=["UTIL", "SPILL", "SHFL", "STRAG", "PART"],
+        known_misses={
+            "SKEW": "the hot key's reduce task is one task of 200, so the task-duration "
+            "distribution has no spread for SKEW to measure; PART reports the same "
+            "partition as 485x the median",
+        },
+    ),
+]
+
+
+def showcase_runs(latest_version: str) -> list[Run]:
+    return [
+        Run(
+            id=t.id,
+            spark_version=latest_version,
+            table_format="parquet",
+            scenario=t.id,
+            config=t.config,
+            targets_detectors=t.targets_detectors,
+        )
+        for t in SHOWCASE_SCENARIOS
+    ]
+
+
 def dml_runs(latest_version: str) -> list[Run]:
     return [
         Run(

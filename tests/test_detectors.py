@@ -98,6 +98,26 @@ def test_verify_entries_records_fires_detectors_on_generated_entries(tmp_path):
     assert exit_code(results) == EXIT_TARGET_MISSED
 
 
+def test_verify_entries_only_checks_the_named_entry(tmp_path):
+    first = {
+        "id": "pairwise-01", "source": "self-generated", "targets_detectors": ["SKEW"],
+        **make_log(tmp_path, "pairwise-01.ndjson"),
+    }
+    second = {
+        "id": "pairwise-02", "source": "self-generated", "targets_detectors": ["SKEW"],
+        **make_log(tmp_path, "pairwise-02.ndjson"),
+    }
+
+    results = verify_entries(
+        [first, second], tmp_path, lambda _: load_fixture("fires_skew_and_strag.json"),
+        only="pairwise-02",
+    )
+
+    assert [r.id for r in results] == ["pairwise-02"]
+    assert "fires_detectors" not in first
+    assert second["fires_detectors"] == ["SKEW", "STRAG"]
+
+
 def test_verify_entries_reports_missing_log_without_touching_entry(tmp_path):
     entry = {
         "id": "pairwise-02",
