@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from corpus.matrix import Run
+from corpus.matrix import Run, savings_runs
 from corpus.orchestration import (
     DEFAULT_ROW_COUNT,
     KILLED_RUN_EXIT_CODE,
@@ -161,3 +161,27 @@ def test_dml_mode_defaults_to_none_and_reaches_the_env():
     assert dml_mode_for(make_run()) == "none"
     run = make_run("delta", dml="merge-sql")
     assert env_for_run(run, Path("/tmp/x"), Path("/tmp/y"))["DML_MODE"] == "merge-sql"
+
+
+def test_env_for_run_defaults_leave_container_limits_loose():
+    env = env_for_run(make_run(), Path("/tmp/x"), Path("/tmp/y"))
+    assert (env["WORKER_CPU_LIMIT"], env["SAVINGS_MODE"]) == ("2", "none")
+    assert {env["MASTER_MEM_LIMIT"], env["WORKER_MEM_LIMIT"], env["SUBMIT_MEM_LIMIT"]} == {"16g"}
+
+
+def test_env_for_run_applies_a_savings_run_limits():
+    run = next(r for r in savings_runs("4.2.0") if r.id == "savings-tiny-task")
+    env = env_for_run(run, Path("/tmp/x"), Path("/tmp/y"))
+    assert env["SAVINGS_MODE"] == "tiny-tasks"
+    assert (env["WORKER_CPU_LIMIT"], env["WORKER_2_CPU_LIMIT"]) == ("1", "1")
+    assert (env["MASTER_MEM_LIMIT"], env["WORKER_MEM_LIMIT"], env["SUBMIT_MEM_LIMIT"]) == ("512m", "2g", "1536m")
+    assert "--conf spark.cores.max=2" in scenario_confs_for(run)
+
+
+def test_the_speculation_savings_run_spreads_slots_over_three_hosts_and_whole_worker_executors():
+    run = next(r for r in savings_runs("4.2.0") if r.id == "savings-speculation-waste")
+    env = env_for_run(run, Path("/tmp/x"), Path("/tmp/y"))
+    assert (env["WORKER_2_CORES"], env["WORKER_3_CORES"]) == ("6", "6")
+    assert "spark-worker-3" in compose_services_for(run)
+    assert "spark.executor.cores" not in scenario_confs_for(run)
+    assert "spark.cores.max" not in scenario_confs_for(run)

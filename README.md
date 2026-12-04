@@ -60,7 +60,10 @@ generation run stay on one tag even if it spans days.
 `--tag` sets the data repo tag new entries are stamped with. Without it, new
 entries reuse the tag the catalog's existing entries carry, which is right for
 a restart but wrong when adding runs to a corpus whose logs are already
-tagged: pass a fresh tag then, and pass the same one again on any restart.
+tagged: pass a fresh tag then, and pass the same one again on any restart. A
+tag is a date with an optional suffix (`v2026-12-04`, `v2026-12-04-savings`).
+`--only <run id>...` generates just those runs, so each Docker run can be
+started on its own.
 
 To regenerate some runs, delete their entries from `index.json` first; every
 other run is skipped as already done. `--data-repo` writes the logs into a
@@ -83,17 +86,17 @@ do not carry a version; changing `SCENARIO_SPARK_LINE` means regenerating them
 prints where the pinned set differs from the Apache dist listing (newer patch,
 unpinned minor, pinned patch missing from the listing) and generates nothing.
 
-### Expect 35 generated runs, not 36
+### Expect 43 generated runs, not 44
 
 `run_generation.py` covers four Spark minor lines (3.5, 4.0, 4.1, 4.2) times
 three table formats = 12 baselines, plus 7 pairwise scenario runs, 4 failure
 scenario runs and 2 cache scenario runs on the scenario line (4.2) = 25, plus 5
-event-log and 5 Delta DML scenario runs (see below), plus 1 showcase run = 36. One of
+event-log, 5 Delta DML and 8 savings scenario runs (see below), plus 1 showcase run = 44. One of
 those, **Spark 4.2 + Iceberg, is deliberately skipped**: Iceberg has not
 published a Spark 4.2 runtime artifact yet, so there is nothing to run
 against. The script prints
 `SKIPPED: ... no upstream table-format artifact available yet` and continues.
-A 35-of-36 count is the expected outcome, not a failure. It becomes 36 on its
+A 43-of-44 count is the expected outcome, not a failure. It becomes 44 on its
 own once upstream Iceberg ships that artifact and `TABLE_FORMAT_ARTIFACTS` in
 `src/corpus/table_formats.py` gains a `4.2` to `iceberg` entry.
 
@@ -328,6 +331,35 @@ about 150 files, and merging them opens a reader per file, which runs out of
 heap unless sorter read-ahead is off and execution gets 90% of the unified
 pool. `SKEW` is a known miss: the hot task is one of 200, so there is no
 spread for the detector to measure.
+
+## The savings scenarios
+
+Eight more runs on the scenario line each make one detector fire with a large estimated saving: tens of seconds and a good share of the run, where the baseline workload saves a fraction of a second (`SAVINGS_SCENARIOS` in `src/corpus/matrix.py`, `--savings` in `workload/generate_events.py`).
+
+The analyzer clips a claim to the part of a stage above its physical floor: the longest task, or the stage's task time spread over every core. A CPU-bound stage on a busy cluster has no room to save. These runs use tasks that sleep in proportion to their rows, or for a set time, on task slots that sit idle for the rest of the stage.
+
+| Run | Type | What happens | Saving, run |
+|---|---|---|---|
+| `savings-skew` | skew | 80% of 8M rows share one key; the hot task sleeps 2 minutes, the other 15 about 3 s | 115 s, 281 s |
+| `savings-partition-sizing` | partitionSizing | 1.5 GB shuffled into 4 partitions on 8 task slots | 80 s, 224 s |
+| `savings-retry-waste` | retryWaste | 2 of 8 tasks fail their first 2 attempts after 45 s | 45 s, 198 s |
+| `savings-speculation-waste` | speculationWaste | 6 slow originals beat their speculative copies, which are killed | 120 s core time, 312 s |
+| `savings-small-files` | smallFiles | 5000 Parquet files of 100 rows each, written, then read back | 41 s, 105 s |
+| `savings-tiny-task` | tinyTask | 24000 tasks of a hundred rows | 29 s, 92 s |
+| `savings-nested-loop-join` | nestedLoopJoin | 3M rows against 13.5K broadcast rows on a band condition | 27 s, 178 s |
+| `savings-under-broadcast` | underBroadcast | a hinted sort-merge join of a 240 MB side | 1.9 s, 15 s |
+
+The figures are the sparkforensics 0.14.0 wall-clock estimates (core time for speculation). All but `savings-under-broadcast` clear 26 s.
+
+`savings-under-broadcast` is a known miss. The estimate prices one broadcast at 125 MB/s and flags build sides up to 1 GiB only, so it cannot exceed 8.6 s.
+
+`savings-speculation-waste` targets no tag. The pinned CLI (0.2.4) does not count the copies Spark kills after the stage ends, so `SPEC` fires only under 0.14.0.
+
+The `PLAN` tag covers smallFiles, nestedLoopJoin and underBroadcast, so the catalog tags those runs `PLAN`. The pinned CLI does not score nestedLoopJoin, and `PLAN` fires on its run from a duplicate-subtree finding.
+
+The cluster fits a laptop: workers of 1 CPU and 2 GB, a 512 MB master and a 1.5 GB driver (`SAVINGS_MEMORY`). Scenarios with idle slots run 8 task slots on the two workers. The speculation run adds a third worker, because Spark copies a slow task onto a different host than its original.
+
+`small-files` and `tiny-task` write zstd event logs. The speculation run waits 15 s before stopping, so the killed copies reach the log.
 
 ## License
 

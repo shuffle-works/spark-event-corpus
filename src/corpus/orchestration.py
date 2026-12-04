@@ -20,6 +20,12 @@ KILLED_RUN_EXIT_CODE = 137
 DEFAULT_ROW_COUNT = 5_000_000
 DEFAULT_JOIN_CARDINALITY = 1000
 
+# Container limits for runs whose config does not set them: 2 CPU per worker
+# (the slots each worker advertises) and a memory ceiling no run reaches. The
+# savings scenarios set their own, so they fit a laptop (see matrix.py).
+DEFAULT_WORKER_CPU_LIMIT = "2"
+DEFAULT_MEM_LIMIT = "16g"
+
 # Worker-2's CPU quota and task slots on slow_host runs; see env_for_run.
 SLOW_HOST_CPU_LIMIT = "0.3"
 SLOW_HOST_CORES = "6"
@@ -54,6 +60,10 @@ DEFAULT_EVENT_LOG_CONFS = {
 def event_log_flags_for(run: Run) -> str:
     confs = run.config.get("event_log_confs", DEFAULT_EVENT_LOG_CONFS)
     return " ".join(f"--conf {key}={value}" for key, value in confs.items())
+
+
+def savings_mode_for(run: Run) -> str:
+    return run.config.get("savings", "none")
 
 
 def failure_mode_for(run: Run) -> str:
@@ -129,6 +139,7 @@ def env_for_run(run: Run, event_log_dir: Path, workload_output_dir: Path) -> dic
     """Every ${VAR} compose.yaml interpolates, in one dict. Callers should not
     need to graft extra keys on afterwards; tests/test_compose_contract.py
     asserts this stays exhaustive."""
+    worker_cpu_limit = str(run.config.get("worker_cpu_limit", DEFAULT_WORKER_CPU_LIMIT))
     return {
         "SPARK_VERSION": run.spark_version,
         "AQE": str(run.config["aqe"]).lower(),
@@ -141,13 +152,19 @@ def env_for_run(run: Run, event_log_dir: Path, workload_output_dir: Path) -> dic
         # task about a twentieth of a core: slow enough that HOST sees it on
         # the short tasks of a 2000-partition stage, and 6 tasks still running
         # at a stage's tail for speculation to copy.
-        "WORKER_2_CPU_LIMIT": SLOW_HOST_CPU_LIMIT if run.config["slow_host"] else "2",
-        "WORKER_2_CORES": SLOW_HOST_CORES if run.config["slow_host"] else "2",
+        "WORKER_CPU_LIMIT": worker_cpu_limit,
+        "WORKER_2_CPU_LIMIT": SLOW_HOST_CPU_LIMIT if run.config["slow_host"] else worker_cpu_limit,
+        "WORKER_2_CORES": SLOW_HOST_CORES if run.config["slow_host"] else str(run.config.get("worker_2_cores", 2)),
+        "WORKER_3_CORES": str(run.config.get("worker_3_cores", 2)),
+        "MASTER_MEM_LIMIT": run.config.get("master_mem_limit", DEFAULT_MEM_LIMIT),
+        "WORKER_MEM_LIMIT": run.config.get("worker_mem_limit", DEFAULT_MEM_LIMIT),
+        "SUBMIT_MEM_LIMIT": run.config.get("submit_mem_limit", DEFAULT_MEM_LIMIT),
         "WORKER_START_DELAY": str(run.config.get("worker_start_delay_s", 0)),
         "SKEW": run.config["skew"],
         "PERSIST_MODE": run.config["caching"],
         "FAILURE_MODE": failure_mode_for(run),
         "DML_MODE": dml_mode_for(run),
+        "SAVINGS_MODE": savings_mode_for(run),
         "SECOND_ACTION": second_action_for(run),
         "EVENT_LOG_CONF_FLAGS": event_log_flags_for(run),
         "SCENARIO_CONF_FLAGS": scenario_confs_for(run),

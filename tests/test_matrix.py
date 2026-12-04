@@ -1,3 +1,6 @@
+import ast
+from pathlib import Path
+
 from corpus.matrix import (
     BASELINE_CONFIG,
     DML_SCENARIOS,
@@ -6,6 +9,7 @@ from corpus.matrix import (
     CACHE_SCENARIOS,
     FAILURE_SCENARIOS,
     PAIRWISE_SCENARIOS,
+    SAVINGS_SCENARIOS,
     baseline_runs,
     cache_runs,
     dml_runs,
@@ -16,6 +20,7 @@ from corpus.matrix import (
     SHOWCASE_SCENARIOS,
     SHOWCASE_WORKERS,
     showcase_runs,
+    savings_runs,
 )
 
 EXPECTED_TAGS = {
@@ -209,6 +214,60 @@ def test_showcase_scenario_stays_out_of_the_other_families():
         + EVENT_LOG_SCENARIOS + DML_SCENARIOS
     }
     assert not {s.id for s in SHOWCASE_SCENARIOS} & others
+
+
+WORKLOAD = Path(__file__).resolve().parent.parent / "workload" / "generate_events.py"
+
+
+def workload_savings_modes() -> set[str]:
+    """The keys of SAVINGS_SCENARIOS in the workload, read without importing it
+    (it needs pyspark)."""
+    for node in ast.parse(WORKLOAD.read_text()).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "SAVINGS_SCENARIOS" for t in node.targets
+        ):
+            return {key.value for key in node.value.keys}
+    raise AssertionError("SAVINGS_SCENARIOS not found in the workload")
+
+
+def test_each_savings_scenario_runs_its_own_workload_mode():
+    modes = [s.config["savings"] for s in SAVINGS_SCENARIOS]
+    assert len(set(modes)) == len(modes)
+    assert set(modes) == workload_savings_modes()
+
+
+def test_savings_runs_are_parquet_runs_on_the_scenario_version():
+    runs = savings_runs("4.2.0")
+    assert len(runs) == len(SAVINGS_SCENARIOS)
+    assert all(r.spark_version == "4.2.0" and r.table_format == "parquet" for r in runs)
+    assert all(r.targets_detectors or r.known_misses for r in runs)
+
+
+def memory_mb(limit: str) -> int:
+    return int(limit[:-1]) * (1024 if limit.endswith("g") else 1)
+
+
+def test_savings_scenarios_fit_a_laptop_cluster():
+    """One CPU per worker and at most 6 GB of container memory across the cluster."""
+    for scenario in SAVINGS_SCENARIOS:
+        config = scenario.config
+        workers = 3 if config.get("third_worker") else 2
+        total_mb = (
+            memory_mb(config["master_mem_limit"])
+            + workers * memory_mb(config["worker_mem_limit"])
+            + memory_mb(config["submit_mem_limit"])
+        )
+        assert config["worker_cpu_limit"] == 1, scenario.id
+        assert total_mb <= 6 * 1024, scenario.id
+
+
+def test_savings_scenarios_stay_out_of_the_other_families():
+    savings_ids = {s.id for s in SAVINGS_SCENARIOS}
+    others = {
+        s.id for s in PAIRWISE_SCENARIOS + FAILURE_SCENARIOS + CACHE_SCENARIOS
+        + EVENT_LOG_SCENARIOS + DML_SCENARIOS
+    }
+    assert not savings_ids & others
 
 
 def test_showcase_runs_fills_in_latest_version():

@@ -1633,5 +1633,387 @@
       "STRAG",
       "PART"
     ]
+  },
+  {
+    "checksum": "sha256:d44c8bec8735b623fc8f6bca88d1217775336f4160d360b1673be6c251c2a043",
+    "compression": "zstd",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "event_log_confs": {
+        "spark.eventLog.compress": "true",
+        "spark.eventLog.compression.codec": "zstd",
+        "spark.eventLog.rolling.enabled": "false"
+      },
+      "master_mem_limit": "512m",
+      "savings": "tiny-tasks",
+      "shuffle_partitions": 200,
+      "skew": "none",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.cores.max": "2",
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "1g",
+        "spark.executor.cores": "1",
+        "spark.executor.memory": "1g",
+        "spark.executor.memoryOverhead": "384m"
+      },
+      "speculation": false,
+      "submit_mem_limit": "1536m",
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "2g"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "MEM",
+      "TINY"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-tiny-task",
+    "log_layout": "single-file",
+    "path": "logs/savings-tiny-task.zstd",
+    "scenario": "savings-tiny-task",
+    "size_bytes": 1653048,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "TINY"
+    ]
+  },
+  {
+    "checksum": "sha256:671ded13bc5a75bfa05db4a822dcded32db894740267cc71a49a2e8ebeefd8c0",
+    "compression": "zstd",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "event_log_confs": {
+        "spark.eventLog.compress": "true",
+        "spark.eventLog.compression.codec": "zstd",
+        "spark.eventLog.rolling.enabled": "false"
+      },
+      "master_mem_limit": "512m",
+      "savings": "many-small-files",
+      "shuffle_partitions": 200,
+      "skew": "none",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.cores.max": "2",
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "1g",
+        "spark.executor.cores": "1",
+        "spark.executor.memory": "1g",
+        "spark.executor.memoryOverhead": "384m"
+      },
+      "speculation": false,
+      "submit_mem_limit": "1536m",
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "2g"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "MEM",
+      "PLAN",
+      "TINY"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-small-files",
+    "log_layout": "single-file",
+    "path": "logs/savings-small-files.zstd",
+    "scenario": "savings-small-files",
+    "size_bytes": 642310,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "PLAN"
+    ]
+  },
+  {
+    "checksum": "sha256:a1016eabe89566c42bd25326198c0f831eac809ee505be509967d662ccaad7f9",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "master_mem_limit": "512m",
+      "savings": "band-join",
+      "shuffle_partitions": 200,
+      "skew": "none",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.cores.max": "2",
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "1g",
+        "spark.executor.cores": "1",
+        "spark.executor.memory": "1g",
+        "spark.executor.memoryOverhead": "384m"
+      },
+      "speculation": false,
+      "submit_mem_limit": "1536m",
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "2g"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "MEM",
+      "PLAN"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-nested-loop-join",
+    "path": "logs/savings-nested-loop-join.ndjson",
+    "scenario": "savings-nested-loop-join",
+    "size_bytes": 187944,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "PLAN"
+    ]
+  },
+  {
+    "checksum": "sha256:7d64e0d7b1213444b8c23b5931dead1e7c61d7d43b292c9c22c3685785b00698",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "master_mem_limit": "512m",
+      "savings": "hot-key",
+      "shuffle_partitions": 200,
+      "skew": "injected",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "1g",
+        "spark.executor.memory": "1g",
+        "spark.executor.memoryOverhead": "384m"
+      },
+      "speculation": false,
+      "submit_mem_limit": "1536m",
+      "worker_2_cores": 6,
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "2g"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "MEM",
+      "SKEW",
+      "STRAG"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-skew",
+    "path": "logs/savings-skew.ndjson",
+    "scenario": "savings-skew",
+    "size_bytes": 320404,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "SKEW"
+    ]
+  },
+  {
+    "checksum": "sha256:f820c8ad1818fcd8ef97a0e2e1998487046a95a3d62a6d49dcbd3ccf2e8afd48",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "master_mem_limit": "512m",
+      "savings": "few-big-partitions",
+      "shuffle_partitions": 200,
+      "skew": "none",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "1g",
+        "spark.executor.memory": "1g",
+        "spark.executor.memoryOverhead": "384m"
+      },
+      "speculation": false,
+      "submit_mem_limit": "1536m",
+      "worker_2_cores": 6,
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "2g"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "MEM",
+      "PART",
+      "SHFL"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-partition-sizing",
+    "path": "logs/savings-partition-sizing.ndjson",
+    "scenario": "savings-partition-sizing",
+    "size_bytes": 251908,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "PART"
+    ]
+  },
+  {
+    "checksum": "sha256:d6efc6219d34e906399f8136c659bd503f52fd88fb1fc07348c33d055bcbcb0f",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "master_mem_limit": "512m",
+      "savings": "retry-chain",
+      "shuffle_partitions": 200,
+      "skew": "none",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "1g",
+        "spark.executor.memory": "1g",
+        "spark.executor.memoryOverhead": "384m"
+      },
+      "speculation": false,
+      "submit_mem_limit": "1536m",
+      "worker_2_cores": 6,
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "2g"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "MEM",
+      "RETRY",
+      "UTIL"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-retry-waste",
+    "path": "logs/savings-retry-waste.ndjson",
+    "scenario": "savings-retry-waste",
+    "size_bytes": 201994,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "RETRY"
+    ]
+  },
+  {
+    "checksum": "sha256:2aa4e86690080061583b0bf95203499a8c62a1ddbb2db9143c5323292c997198",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "master_mem_limit": "512m",
+      "savings": "speculated-tail",
+      "shuffle_partitions": 200,
+      "skew": "none",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "512m",
+        "spark.executor.memory": "512m",
+        "spark.executor.memoryOverhead": "256m",
+        "spark.speculation.efficiency.enabled": "false",
+        "spark.speculation.minTaskRuntime": "4s",
+        "spark.speculation.quantile": "0.5"
+      },
+      "speculation": true,
+      "submit_mem_limit": "1g",
+      "third_worker": true,
+      "worker_2_cores": 6,
+      "worker_3_cores": 6,
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "1280m"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "HOST",
+      "MEM",
+      "SKEW",
+      "STRAG",
+      "UTIL"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-speculation-waste",
+    "known_misses": {
+      "SPEC": "fires under sparkforensics 0.14.0 (120 s of core time over 6 losing copies) but not under the pinned 0.2.4, which does not count the copies Spark kills after the stage ends"
+    },
+    "path": "logs/savings-speculation-waste.ndjson",
+    "scenario": "savings-speculation-waste",
+    "size_bytes": 286700,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": []
+  },
+  {
+    "checksum": "sha256:3ba0bc5bc9fcff1264f398507c047beb8a80659fb47072de89eafadebbc43344",
+    "config_diff": {
+      "aqe": false,
+      "caching": "none",
+      "dynamic_allocation": false,
+      "master_mem_limit": "512m",
+      "savings": "hinted-merge-join",
+      "shuffle_partitions": 200,
+      "skew": "none",
+      "slow_host": false,
+      "spark_confs": {
+        "spark.cores.max": "2",
+        "spark.default.parallelism": "8",
+        "spark.driver.memory": "1g",
+        "spark.executor.cores": "1",
+        "spark.executor.memory": "1g",
+        "spark.executor.memoryOverhead": "384m",
+        "spark.sql.autoBroadcastJoinThreshold": "2g"
+      },
+      "speculation": false,
+      "submit_mem_limit": "1536m",
+      "worker_cpu_limit": 1,
+      "worker_mem_limit": "2g"
+    },
+    "data_repo_tag": "v2026-12-04-savings",
+    "fires_detectors": [
+      "CFG",
+      "GC",
+      "MEM",
+      "PLAN",
+      "SHFL",
+      "SKEW",
+      "TINY"
+    ],
+    "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
+    "generated_at": "2026-12-04",
+    "id": "savings-under-broadcast",
+    "known_misses": {
+      "underBroadcast saving": "the estimate prices one broadcast of the build side at 125 MB/s and only build sides up to 1 GiB are flagged, so it never exceeds 8.6 s, under the 30 s a large saving needs; this 240 MB build side is scored 1.9 s on a 15 s run (sparkforensics 0.14.0)"
+    },
+    "path": "logs/savings-under-broadcast.ndjson",
+    "scenario": "savings-under-broadcast",
+    "size_bytes": 2018269,
+    "source": "self-generated",
+    "spark_version": "4.2.0",
+    "table_format": "parquet",
+    "targets_detectors": [
+      "PLAN"
+    ]
   }
 ]

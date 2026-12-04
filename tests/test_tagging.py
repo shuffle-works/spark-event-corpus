@@ -1,7 +1,7 @@
 import json
 import re
 
-from corpus.tagging import current_generation_tag, generation_tag_for
+from corpus.tagging import TAG_PATTERN, current_generation_tag, generated_at_for, generation_tag_for
 
 
 def test_current_generation_tag_format():
@@ -27,3 +27,10 @@ def test_generation_tag_for_reuses_existing_entrys_tag(tmp_path):
     catalog_path.write_text(json.dumps([{"id": "a", "data_repo_tag": stale_tag}]))
     assert stale_tag != current_generation_tag()
     assert generation_tag_for(catalog_path) == stale_tag
+
+
+def test_a_tag_may_carry_a_suffix_and_still_names_a_date():
+    for tag in ("v2026-12-04", "v2026-12-04-savings"):
+        assert re.fullmatch(TAG_PATTERN, tag)
+        assert generated_at_for(tag) == "2026-12-04"
+    assert not re.fullmatch(TAG_PATTERN, "savings-2026-12-04")
