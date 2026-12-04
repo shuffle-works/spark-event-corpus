@@ -39,6 +39,7 @@ class Run:
     config: dict
     targets_detectors: list[str] = field(default_factory=list)
     known_misses: dict[str, str] = field(default_factory=dict)
+    known_saving_misses: dict[str, str] = field(default_factory=dict)
 
 
 def baseline_runs(versions: dict[str, str]) -> list[Run]:
@@ -63,12 +64,16 @@ class ScenarioTemplate:
     """targets_detectors lists the tags the scenario makes fire on its
     committed log. known_misses maps each tag the scenario was designed for
     but does not reach to why, with the measured distance from the floor, so
-    a miss is recorded instead of hidden or tuned away."""
+    a miss is recorded instead of hidden or tuned away. known_saving_misses
+    maps each detector rule (such as underBroadcast) whose estimated saving
+    the scenario was designed to make large, but does not, to the measured
+    reason."""
 
     id: str
     config: dict
     targets_detectors: list[str]
     known_misses: dict[str, str] = field(default_factory=dict)
+    known_saving_misses: dict[str, str] = field(default_factory=dict)
 
 
 # Scale knobs every pairwise row shares, on top of its L8 axes. The baseline
@@ -625,8 +630,8 @@ SAVINGS_SCENARIOS: list[ScenarioTemplate] = [
             spark_confs={"spark.sql.autoBroadcastJoinThreshold": "2g"},
         ),
         targets_detectors=["PLAN"],
-        known_misses={
-            "underBroadcast saving": "the estimate prices one broadcast of the build side at 125 MB/s "
+        known_saving_misses={
+            "underBroadcast": "the estimate prices one broadcast of the build side at 125 MB/s "
             "and only build sides up to 1 GiB are flagged, so it never exceeds 8.6 s, under the 30 s "
             "a large saving needs; this 240 MB build side is scored 1.9 s on a 15 s run "
             "(sparkforensics 0.14.0)",
@@ -645,6 +650,7 @@ def savings_runs(latest_version: str) -> list[Run]:
             config=t.config,
             targets_detectors=t.targets_detectors,
             known_misses=t.known_misses,
+            known_saving_misses=t.known_saving_misses,
         )
         for t in SAVINGS_SCENARIOS
     ]

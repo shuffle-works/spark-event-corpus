@@ -12,8 +12,10 @@ below). `index.json` is the catalog tying the two together: one entry per log,
 recording its id, path, checksum, source, and, for generated logs, the config
 that produced it, the detector tags it makes fire (`targets_detectors`), the
 tags it was designed for but does not reach, each with the measured reason
-(`known_misses`), and the tags that actually fire on it (`fires_detectors`,
-see [Check the detector tags](#check-the-detector-tags)).
+(`known_misses`), the detector rules whose estimated saving it was designed
+to make large but does not, each with the measured reason
+(`known_saving_misses`), and the tags that actually fire on it
+(`fires_detectors`, see [Check the detector tags](#check-the-detector-tags)).
 
 ## Prerequisites
 
@@ -126,12 +128,13 @@ not fire (each is printed as `MISSED`), `2` at least one log could not be
 checked (missing, checksum mismatch, or analyzer failure). `index.json` is
 rewritten either way.
 
-Against sparkforensics-cli 0.2.4, 48 of the 50 targeted scenario and tag
-pairs fire, so the script currently exits `1`. Every pairwise, failure and
-showcase target fires; the two misses are the cache runs, which target `CSTOR`
+Against sparkforensics-cli 0.2.4, 55 of the 57 targeted scenario and tag
+pairs fire, so the script currently exits `1`. Every pairwise, failure,
+showcase and savings target fires; the two misses are the cache runs, which target `CSTOR`
 as rebuilt on `SparkListenerBlockUpdated` events, which 0.2.4 predates. A tag
 listed under an entry's `known_misses` is not a target, so it never counts as
-missed.
+missed. `known_saving_misses` is keyed by detector rule name (such as
+`underBroadcast`), not by tag, and the script does not read it.
 
 ## The scenario matrix
 
@@ -351,7 +354,7 @@ The analyzer clips a claim to the part of a stage above its physical floor: the 
 
 The figures are the sparkforensics 0.14.0 wall-clock estimates (core time for speculation). All but `savings-under-broadcast` clear 26 s.
 
-`savings-under-broadcast` is a known miss. The estimate prices one broadcast at 125 MB/s and flags build sides up to 1 GiB only, so it cannot exceed 8.6 s.
+`savings-under-broadcast` records its small saving under `known_saving_misses`, keyed by the rule `underBroadcast`. The estimate prices one broadcast at 125 MB/s and flags build sides up to 1 GiB only, so it cannot exceed 8.6 s.
 
 `savings-speculation-waste` targets no tag. The pinned CLI (0.2.4) does not count the copies Spark kills after the stage ends, so `SPEC` fires only under 0.14.0.
 

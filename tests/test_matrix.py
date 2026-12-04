@@ -1,5 +1,9 @@
-import ast
+import importlib.util
+import sys
 from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
 
 from corpus.matrix import (
     BASELINE_CONFIG,
@@ -217,23 +221,51 @@ def test_showcase_scenario_stays_out_of_the_other_families():
 
 
 WORKLOAD = Path(__file__).resolve().parent.parent / "workload" / "generate_events.py"
+SPARK_MODULES = ("py4j", "py4j.protocol", "pyspark", "pyspark.errors", "pyspark.sql")
 
 
-def workload_savings_modes() -> set[str]:
-    """The keys of SAVINGS_SCENARIOS in the workload, read without importing it
-    (it needs pyspark)."""
-    for node in ast.parse(WORKLOAD.read_text()).body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "SAVINGS_SCENARIOS" for t in node.targets
-        ):
-            return {key.value for key in node.value.keys}
-    raise AssertionError("SAVINGS_SCENARIOS not found in the workload")
+def workload_parse_args(monkeypatch, argv: list[str]):
+    """Run the workload's real argument parser. pyspark is stubbed, since CI
+    does not install it and parsing never touches Spark."""
+    for name in SPARK_MODULES:
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    spec = importlib.util.spec_from_file_location("generate_events", WORKLOAD)
+    workload = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(workload)
+    monkeypatch.setattr(sys, "argv", ["generate_events.py", *argv])
+    return workload.parse_args()
 
 
-def test_each_savings_scenario_runs_its_own_workload_mode():
+def test_each_savings_scenario_runs_its_own_workload_mode(monkeypatch):
     modes = [s.config["savings"] for s in SAVINGS_SCENARIOS]
     assert len(set(modes)) == len(modes)
-    assert set(modes) == workload_savings_modes()
+    for mode in modes:
+        args = workload_parse_args(monkeypatch, ["--output-path", "/tmp/x", "--savings", mode])
+        assert args.savings == mode
+
+
+def test_workload_rejects_an_unknown_savings_mode(monkeypatch):
+    with pytest.raises(SystemExit):
+        workload_parse_args(monkeypatch, ["--output-path", "/tmp/x", "--savings", "no-such-mode"])
+
+
+# The sparkforensics rules each savings run was built to score, from the
+# sparkforensics docs pages that the savings runs feed.
+SAVINGS_RULES = {
+    "skew", "partitionSizing", "retryWaste", "speculationWaste",
+    "smallFiles", "tinyTask", "nestedLoopJoin", "underBroadcast",
+}
+
+
+def test_known_saving_misses_are_keyed_by_rule_name_and_say_why():
+    tags = EXPECTED_TAGS | {t for s in SAVINGS_SCENARIOS for t in s.targets_detectors}
+    for scenario in SAVINGS_SCENARIOS:
+        assert set(scenario.known_saving_misses) <= SAVINGS_RULES, scenario.id
+        assert not set(scenario.known_saving_misses) & tags, scenario.id
+        assert all(reason.strip() for reason in scenario.known_saving_misses.values()), scenario.id
+    for run in savings_runs("4.2.0"):
+        scenario = next(s for s in SAVINGS_SCENARIOS if s.id == run.id)
+        assert run.known_saving_misses == scenario.known_saving_misses
 
 
 def test_savings_runs_are_parquet_runs_on_the_scenario_version():

@@ -2003,8 +2003,8 @@
     "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
     "generated_at": "2026-12-04",
     "id": "savings-under-broadcast",
-    "known_misses": {
-      "underBroadcast saving": "the estimate prices one broadcast of the build side at 125 MB/s and only build sides up to 1 GiB are flagged, so it never exceeds 8.6 s, under the 30 s a large saving needs; this 240 MB build side is scored 1.9 s on a 15 s run (sparkforensics 0.14.0)"
+    "known_saving_misses": {
+      "underBroadcast": "the estimate prices one broadcast of the build side at 125 MB/s and only build sides up to 1 GiB are flagged, so it never exceeds 8.6 s, under the 30 s a large saving needs; this 240 MB build side is scored 1.9 s on a 15 s run (sparkforensics 0.14.0)"
     },
     "path": "logs/savings-under-broadcast.ndjson",
     "scenario": "savings-under-broadcast",

@@ -125,6 +125,7 @@ def commit_run(run: Run, log_file: Path, tag: str, data_repo: Path) -> None:
         "config_diff": run.config,
         "targets_detectors": run.targets_detectors,
         **({"known_misses": run.known_misses} if run.known_misses else {}),
+        **({"known_saving_misses": run.known_saving_misses} if run.known_saving_misses else {}),
         "generated_at": generated_at_for(tag),
         "size_bytes": size_of(dest),
         # Recorded only for logs that are not one plain file; entries for plain
