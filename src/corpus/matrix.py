@@ -441,7 +441,7 @@ DML_SCENARIOS: list[ScenarioTemplate] = [
 
 
 # One standalone run sized for the sparkforensics site's sample log: five
-# single-core executors (compose.showcase.yaml) on 3 CPUs and about 6 GB, a
+# single-core executors (compose.showcase.yaml) on 2 CPUs and about 6 GB, a
 # join with one hot key holding 80% of the fact table, and static allocation.
 # The hot key's reduce task runs alone for most of the run while the other
 # executors sit idle, so the analyzer reports skew, spill, a straggler and idle
@@ -495,6 +495,7 @@ def showcase_runs(latest_version: str) -> list[Run]:
             scenario=t.id,
             config=t.config,
             targets_detectors=t.targets_detectors,
+            known_misses=t.known_misses,
         )
         for t in SHOWCASE_SCENARIOS
     ]

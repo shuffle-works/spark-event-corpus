@@ -110,13 +110,24 @@ def test_every_worker_waits_out_the_start_delay():
 SHOWCASE_PATH = COMPOSE_PATH.parent / "compose.showcase.yaml"
 SHOWCASE_TEXT = SHOWCASE_PATH.read_text()
 SHOWCASE_SERVICES = yaml.safe_load(SHOWCASE_TEXT)["services"]
-# The showcase cluster's budget on a shared laptop: 3 CPUs and about 6 GB.
-SHOWCASE_MAX_CPUS = 3.0
+# The showcase cluster's budget on a shared laptop: 2 CPUs and about 6 GB.
+SHOWCASE_MAX_CPUS = 2.0
 SHOWCASE_MAX_MEMORY_MB = 6 * 1024
 
 
+def interpolated_variables(node) -> set[str]:
+    if isinstance(node, dict):
+        return set().union(*map(interpolated_variables, node.values()))
+    if isinstance(node, list):
+        return set().union(*map(interpolated_variables, node))
+    if isinstance(node, str):
+        return set(re.findall(r"\$\{?(\w+)", node.replace("$$", "")))
+    return set()
+
+
 def test_every_showcase_variable_is_produced_by_env_for_run():
-    referenced = set(re.findall(r"\$\{(\w+)\}", SHOWCASE_TEXT))
+    referenced = interpolated_variables(yaml.safe_load(SHOWCASE_TEXT))
+    assert referenced, "expected compose.showcase.yaml to interpolate at least one variable"
     produced = set(env_for_run(representative_run(), Path("/tmp/x"), Path("/tmp/y")))
     assert referenced - produced == set()
 

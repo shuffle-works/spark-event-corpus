@@ -81,21 +81,17 @@ def missing_targets(targets: list[str], fires: list[str]) -> list[str]:
 
 
 def verify_entries(
-    entries: list[dict[str, Any]],
-    data_repo: Path,
-    analyze: Analyzer,
-    only: str | None = None,
+    entries: list[dict[str, Any]], data_repo: Path, analyze: Analyzer
 ) -> list[CheckResult]:
     """Analyze every self-generated entry's log and record fires_detectors on it
-    in place. External logs have no targets, so they are left alone. With only,
-    every entry but the one with that id is left alone too.
+    in place. External logs have no targets, so they are left alone.
 
     An entry whose log is missing, differs from its catalog checksum, or cannot
     be analyzed keeps its existing fields and is reported with an error.
     """
     results = []
     for entry in entries:
-        if entry.get("source") != "self-generated" or only not in (None, entry["id"]):
+        if entry.get("source") != "self-generated":
             continue
         log_path = data_repo / entry["path"]
         if not log_path.exists():

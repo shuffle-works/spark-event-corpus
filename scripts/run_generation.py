@@ -156,10 +156,6 @@ def main() -> None:
         help="spark-event-corpus-data clone to write the logs into (default: sibling of this repo)",
     )
     parser.add_argument(
-        "--only", metavar="ID",
-        help="generate only the run with this id (skipped if its catalog entry exists)",
-    )
-    parser.add_argument(
         "--check-upstream", action="store_true",
         help="print how the pinned Spark versions differ from the Apache dist listing and "
         "exit; generates nothing",
@@ -188,10 +184,6 @@ def main() -> None:
         + dml_runs(scenario_version)
         + showcase_runs(scenario_version)
     )
-    if args.only:
-        runs = [run for run in runs if run.id == args.only]
-        if not runs:
-            parser.error(f"no run has id {args.only!r}")
 
     # Restarts must not re-attempt runs a prior invocation already finished
     # and cataloged: append_entry() raises ValueError on a duplicate id,

@@ -1617,6 +1617,9 @@
     "fires_detectors_checked_with": "sparkforensics-cli@0.2.4",
     "generated_at": "2026-12-04",
     "id": "showcase-sample",
+    "known_misses": {
+      "SKEW": "the hot key's reduce task is one task of 200, so the task-duration distribution has no spread for SKEW to measure; PART reports the same partition as 485x the median"
+    },
     "path": "logs/showcase-sample.ndjson",
     "scenario": "showcase-sample",
     "size_bytes": 2926341,

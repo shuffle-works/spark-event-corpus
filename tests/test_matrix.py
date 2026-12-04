@@ -215,3 +215,8 @@ def test_showcase_runs_fills_in_latest_version():
     runs = showcase_runs("4.2.0")
     assert [r.id for r in runs] == [s.id for s in SHOWCASE_SCENARIOS]
     assert all(r.spark_version == "4.2.0" and r.table_format == "parquet" for r in runs)
+
+
+def test_showcase_runs_carry_the_skew_known_miss():
+    (run,) = showcase_runs("4.2.0")
+    assert set(run.known_misses) == {"SKEW"}

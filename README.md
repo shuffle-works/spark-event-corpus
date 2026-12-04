@@ -329,9 +329,6 @@ heap unless sorter read-ahead is off and execution gets 90% of the unified
 pool. `SKEW` is a known miss: the hot task is one of 200, so there is no
 spread for the detector to measure.
 
-Generate only this run with `--only showcase-sample`, and check only its
-detector tags with `verify_detectors.py --only showcase-sample`.
-
 ## License
 
 FSL-1.1-MIT, see [LICENSE](LICENSE). The generated logs live in the data repo and carry their own terms.
