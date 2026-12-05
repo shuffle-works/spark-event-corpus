@@ -1,3 +1,10 @@
+import importlib.util
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
 from corpus.matrix import (
     BASELINE_CONFIG,
     DML_SCENARIOS,
@@ -6,6 +13,7 @@ from corpus.matrix import (
     CACHE_SCENARIOS,
     FAILURE_SCENARIOS,
     PAIRWISE_SCENARIOS,
+    SAVINGS_SCENARIOS,
     baseline_runs,
     cache_runs,
     dml_runs,
@@ -16,6 +24,7 @@ from corpus.matrix import (
     SHOWCASE_SCENARIOS,
     SHOWCASE_WORKERS,
     showcase_runs,
+    savings_runs,
 )
 
 EXPECTED_TAGS = {
@@ -209,6 +218,88 @@ def test_showcase_scenario_stays_out_of_the_other_families():
         + EVENT_LOG_SCENARIOS + DML_SCENARIOS
     }
     assert not {s.id for s in SHOWCASE_SCENARIOS} & others
+
+
+WORKLOAD = Path(__file__).resolve().parent.parent / "workload" / "generate_events.py"
+SPARK_MODULES = ("py4j", "py4j.protocol", "pyspark", "pyspark.errors", "pyspark.sql")
+
+
+def workload_parse_args(monkeypatch, argv: list[str]):
+    """Run the workload's real argument parser. pyspark is stubbed, since CI
+    does not install it and parsing never touches Spark."""
+    for name in SPARK_MODULES:
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    spec = importlib.util.spec_from_file_location("generate_events", WORKLOAD)
+    workload = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(workload)
+    monkeypatch.setattr(sys, "argv", ["generate_events.py", *argv])
+    return workload.parse_args()
+
+
+def test_each_savings_scenario_runs_its_own_workload_mode(monkeypatch):
+    modes = [s.config["savings"] for s in SAVINGS_SCENARIOS]
+    assert len(set(modes)) == len(modes)
+    for mode in modes:
+        args = workload_parse_args(monkeypatch, ["--output-path", "/tmp/x", "--savings", mode])
+        assert args.savings == mode
+
+
+def test_workload_rejects_an_unknown_savings_mode(monkeypatch):
+    with pytest.raises(SystemExit):
+        workload_parse_args(monkeypatch, ["--output-path", "/tmp/x", "--savings", "no-such-mode"])
+
+
+# The sparkforensics rules each savings run was built to score, from the
+# sparkforensics docs pages that the savings runs feed.
+SAVINGS_RULES = {
+    "skew", "partitionSizing", "retryWaste", "speculationWaste",
+    "smallFiles", "tinyTask", "nestedLoopJoin", "underBroadcast",
+}
+
+
+def test_known_saving_misses_are_keyed_by_rule_name_and_say_why():
+    tags = EXPECTED_TAGS | {t for s in SAVINGS_SCENARIOS for t in s.targets_detectors}
+    for scenario in SAVINGS_SCENARIOS:
+        assert set(scenario.known_saving_misses) <= SAVINGS_RULES, scenario.id
+        assert not set(scenario.known_saving_misses) & tags, scenario.id
+        assert all(reason.strip() for reason in scenario.known_saving_misses.values()), scenario.id
+    for run in savings_runs("4.2.0"):
+        scenario = next(s for s in SAVINGS_SCENARIOS if s.id == run.id)
+        assert run.known_saving_misses == scenario.known_saving_misses
+
+
+def test_savings_runs_are_parquet_runs_on_the_scenario_version():
+    runs = savings_runs("4.2.0")
+    assert len(runs) == len(SAVINGS_SCENARIOS)
+    assert all(r.spark_version == "4.2.0" and r.table_format == "parquet" for r in runs)
+    assert all(r.targets_detectors or r.known_misses for r in runs)
+
+
+def memory_mb(limit: str) -> int:
+    return int(limit[:-1]) * (1024 if limit.endswith("g") else 1)
+
+
+def test_savings_scenarios_fit_a_laptop_cluster():
+    """One CPU per worker and at most 6 GB of container memory across the cluster."""
+    for scenario in SAVINGS_SCENARIOS:
+        config = scenario.config
+        workers = 3 if config.get("third_worker") else 2
+        total_mb = (
+            memory_mb(config["master_mem_limit"])
+            + workers * memory_mb(config["worker_mem_limit"])
+            + memory_mb(config["submit_mem_limit"])
+        )
+        assert config["worker_cpu_limit"] == 1, scenario.id
+        assert total_mb <= 6 * 1024, scenario.id
+
+
+def test_savings_scenarios_stay_out_of_the_other_families():
+    savings_ids = {s.id for s in SAVINGS_SCENARIOS}
+    others = {
+        s.id for s in PAIRWISE_SCENARIOS + FAILURE_SCENARIOS + CACHE_SCENARIOS
+        + EVENT_LOG_SCENARIOS + DML_SCENARIOS
+    }
+    assert not savings_ids & others
 
 
 def test_showcase_runs_fills_in_latest_version():

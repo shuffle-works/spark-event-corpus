@@ -79,7 +79,7 @@ def test_plain_ndjson_event_log_is_the_default():
     assert "--conf spark.eventLog.compress=false" in flags
 
 
-WORKER_CORES = {"spark-worker-1": "2", "spark-worker-2": "${WORKER_2_CORES}", "spark-worker-3": "2"}
+WORKER_CORES = {"spark-worker-1": "2", "spark-worker-2": "${WORKER_2_CORES}", "spark-worker-3": "${WORKER_3_CORES}"}
 
 
 def worker_shell_command(service: str) -> str:

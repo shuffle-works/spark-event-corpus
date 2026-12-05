@@ -9,6 +9,15 @@ def current_generation_tag() -> str:
     return f"v{date.today().isoformat()}"
 
 
+TAG_PATTERN = r"v\d{4}-\d{2}-\d{2}(-[a-z0-9]+)*"
+
+
+def generated_at_for(tag: str) -> str:
+    """The date a tag stands for: the date part of a tag such as v2026-12-04 or
+    v2026-12-04-savings."""
+    return tag[1:11]
+
+
 def generation_tag_for(catalog_path: Path) -> str:
     """The tag this invocation should stamp new catalog entries with: whatever
     tag the catalog's existing entries already use (so a resumed/restarted run

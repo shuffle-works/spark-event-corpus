@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the full baseline + pairwise generation matrix, plus the standalone
-failure, cache, event-log and Delta DML scenarios, end-to-end: take the pinned Spark versions
+failure, cache, event-log, Delta DML and savings scenarios, end-to-end: take the pinned Spark versions
 (src/corpus/versions.py) -> run each baseline/scenario via Docker Compose ->
 validate the produced log -> copy it into the data repo -> append a catalog entry.
 Committing/tagging the data repo happens once, by hand, after this finishes
@@ -27,6 +27,7 @@ from corpus.matrix import (
     event_log_runs,
     failure_runs,
     pairwise_runs,
+    savings_runs,
     showcase_runs,
 )
 from corpus.orchestration import (
@@ -36,7 +37,7 @@ from corpus.orchestration import (
     expected_submit_exit_code,
 )
 from corpus.table_formats import UnknownTableFormatMapping
-from corpus.tagging import generation_tag_for
+from corpus.tagging import TAG_PATTERN, generated_at_for, generation_tag_for
 from corpus.validate import log_layout, validate_event_log
 from corpus.versions import (
     SPARK_VERSIONS,
@@ -124,7 +125,8 @@ def commit_run(run: Run, log_file: Path, tag: str, data_repo: Path) -> None:
         "config_diff": run.config,
         "targets_detectors": run.targets_detectors,
         **({"known_misses": run.known_misses} if run.known_misses else {}),
-        "generated_at": tag[1:],
+        **({"known_saving_misses": run.known_saving_misses} if run.known_saving_misses else {}),
+        "generated_at": generated_at_for(tag),
         "size_bytes": size_of(dest),
         # Recorded only for logs that are not one plain file; entries for plain
         # logs omit both fields.
@@ -156,6 +158,11 @@ def main() -> None:
         help="spark-event-corpus-data clone to write the logs into (default: sibling of this repo)",
     )
     parser.add_argument(
+        "--only", nargs="+", metavar="RUN_ID",
+        help="generate only these run ids (still skipping ids already in the catalog), "
+        "so each Docker run can be started on its own",
+    )
+    parser.add_argument(
         "--check-upstream", action="store_true",
         help="print how the pinned Spark versions differ from the Apache dist listing and "
         "exit; generates nothing",
@@ -164,9 +171,9 @@ def main() -> None:
     if args.check_upstream:
         check_upstream()
         return
-    # generated_at is derived from the tag, so it has to be a dated one.
-    if args.tag and not re.fullmatch(r"v\d{4}-\d{2}-\d{2}", args.tag):
-        parser.error(f"--tag must look like v2026-09-24, got {args.tag!r}")
+    # generated_at is derived from the tag, so it has to start with a date.
+    if args.tag and not re.fullmatch(TAG_PATTERN, args.tag):
+        parser.error(f"--tag must look like v2026-09-24 or v2026-09-24-savings, got {args.tag!r}")
     args.event_log_dir.mkdir(parents=True, exist_ok=True)
     # Derived from the catalog, not from today's date: this invocation may be
     # the Nth restart of a generation run that started on an earlier day, and
@@ -183,7 +190,13 @@ def main() -> None:
         + event_log_runs(scenario_version)
         + dml_runs(scenario_version)
         + showcase_runs(scenario_version)
+        + savings_runs(scenario_version)
     )
+    if args.only:
+        unknown = set(args.only) - {run.id for run in runs}
+        if unknown:
+            parser.error(f"unknown run ids: {sorted(unknown)}")
+        runs = [run for run in runs if run.id in args.only]
 
     # Restarts must not re-attempt runs a prior invocation already finished
     # and cataloged: append_entry() raises ValueError on a duplicate id,

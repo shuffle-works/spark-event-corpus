@@ -21,6 +21,10 @@ caching detector a file-scan relation that two SQL executions read.
 seeded table, for the Delta scenarios in src/corpus/matrix.py; it needs
 --table-format delta.
 
+--savings replaces the join workload with one of the scenarios in
+SAVINGS_SCENARIOS, each sized so one detector's estimated saving is large on
+its run.
+
 --failure replaces the join workload with a small job that fails on purpose,
 for the failure scenarios in src/corpus/matrix.py. Which task attempts fail is
 decided by partition index and attempt number alone, so every run fails the
@@ -67,6 +71,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-path", required=True)
     parser.add_argument("--failure", choices=["none", *FAILURE_SCENARIOS], default="none")
     parser.add_argument("--dml", choices=["none", *DML_SCENARIOS], default="none")
+    parser.add_argument("--savings", choices=["none", *SAVINGS_SCENARIOS], default="none")
     args = parser.parse_args()
     if args.dml != "none" and args.table_format != "delta":
         parser.error("--dml needs --table-format delta")
@@ -121,8 +126,8 @@ class InjectedTaskFailure(RuntimeError):
     pass
 
 
-def fail_attempt(index: int) -> None:
-    time.sleep(FAILED_ATTEMPT_SECONDS)
+def fail_attempt(index: int, seconds: int = FAILED_ATTEMPT_SECONDS) -> None:
+    time.sleep(seconds)
     raise InjectedTaskFailure(
         f"partition {index}, attempt {TaskContext.get().attemptNumber()}: injected failure"
     )
@@ -352,6 +357,223 @@ DML_SCENARIOS = {
 }
 
 
+# Savings scenarios. Each makes one detector fire with a large estimated saving
+# on a real run: tens of seconds, a good share of the run, where a log of the
+# baseline workload saves a fraction of a second.
+#
+# The estimate of a stage's saving is capped by what the cluster could do with
+# the stage's work spread over every core it had: a CPU-bound stage that keeps
+# every core busy can save nothing. So these scenarios keep the cluster small
+# (see SAVINGS_CONFIG in src/corpus/matrix.py) and give most of them task time
+# that costs no CPU: tasks sleep in proportion to the rows they hold, or for a
+# set time, on task slots that sit idle for the rest of the stage. The runs fit
+# a laptop and take minutes, not cores.
+
+
+# A sleeping task sleeps once per this many rows, not per row: time.sleep cannot
+# wait a few microseconds.
+SLEEP_EVERY_ROWS = 2000
+
+
+def sleep_per_row(column, micros_per_row: int):
+    """The column passed through a Python UDF that sleeps micros_per_row for
+    every row it sees, so a task's time is in proportion to the rows it holds
+    and takes almost no CPU."""
+    seen = [0]
+
+    def hold(value):
+        seen[0] += 1
+        if seen[0] % SLEEP_EVERY_ROWS == 0:
+            time.sleep(SLEEP_EVERY_ROWS * micros_per_row / 1_000_000)
+        return value
+
+    return fn.udf(hold, "long")(column)
+
+
+def balanced_work(sc: SparkContext, seconds: int, tasks: int = 8) -> None:
+    """A job of equal sleeping tasks, one per task slot: run time no detector
+    claims. A scenario runs it first so its own finding is a share of the run,
+    not nearly all of it."""
+    sc.parallelize(range(tasks), tasks).map(lambda _: time.sleep(seconds)).count()
+
+
+def write_noop(df) -> None:
+    """Runs df fully and discards the rows, so a scenario measures its compute
+    and shuffle and not the disk of the machine generating it."""
+    df.write.format("noop").mode("overwrite").save()
+
+
+# skew: 80% of the rows share one join key, shuffled into 16 partitions, so one
+# task holds 80% of the data and takes under 2 minutes while the others finish in seconds.
+# Fewer than 20 tasks, so the stage is judged on its slowest task, not on P95.
+SKEW_ROWS = 8_000_000
+SKEW_PARTITIONS = 16
+SKEW_MAP_MICROS = 150
+SKEW_REDUCE_MICROS = 17
+
+
+def run_hot_key(spark: SparkSession, args: argparse.Namespace) -> None:
+    fact = build_fact_df(spark, SKEW_ROWS, "injected", args.join_cardinality, 0)
+    mapped = fact.select("join_key", sleep_per_row(fn.col("row_id"), SKEW_MAP_MICROS).alias("held"))
+    reduced = mapped.repartition(SKEW_PARTITIONS, "join_key")
+    write_noop(reduced.select(sleep_per_row(fn.col("held"), SKEW_REDUCE_MICROS)))
+
+
+# partitionSizing: 10M rows of 18 columns of random doubles (about 1.5 GB of
+# shuffle) are repartitioned into 4 tasks, where 128 MB a partition would be
+# 12. Each task holds 2.5M rows and takes about 2 minutes, with 4 task slots
+# idle beside it, after a balanced job.
+FEW_PARTITIONS_ROWS = 10_000_000
+FEW_PARTITIONS_PAYLOAD_COLUMNS = 16
+FEW_PARTITIONS = 4
+FEW_PARTITIONS_MICROS = 50
+FEW_PARTITIONS_PRIOR_SECONDS = 60
+
+
+def run_few_big_partitions(spark: SparkSession, args: argparse.Namespace) -> None:
+    balanced_work(spark.sparkContext, FEW_PARTITIONS_PRIOR_SECONDS)
+    fact = build_fact_df(
+        spark, FEW_PARTITIONS_ROWS, "none", args.join_cardinality, FEW_PARTITIONS_PAYLOAD_COLUMNS
+    )
+    # The hash reads every column, so none is pruned out of the shuffle.
+    row_hash = fn.hash(*fact.columns)
+    write_noop(fact.repartition(FEW_PARTITIONS, "join_key").select(sleep_per_row(row_hash, FEW_PARTITIONS_MICROS)))
+
+
+# retryWaste: after a balanced job, 2 of 8 tasks fail their first two attempts
+# after RETRY_ATTEMPT_SECONDS, then succeed. 4 attempts and 180 s are wasted,
+# the two chains run side by side, and the stage is held for 90 s of them.
+RETRY_PRIOR_SECONDS = 80
+RETRY_TASK_SECONDS = 20
+RETRY_ATTEMPT_SECONDS = 45
+RETRY_FAILED_ATTEMPTS = 2
+RETRY_DOOMED_PARTITIONS = 2
+
+
+def run_retry_chain(spark: SparkSession, args: argparse.Namespace) -> None:
+    sc = spark.sparkContext
+    balanced_work(sc, RETRY_PRIOR_SECONDS)
+
+    def retry_early_attempts(index, rows):
+        if index < RETRY_DOOMED_PARTITIONS and TaskContext.get().attemptNumber() < RETRY_FAILED_ATTEMPTS:
+            fail_attempt(index, RETRY_ATTEMPT_SECONDS)
+        time.sleep(RETRY_TASK_SECONDS)
+        return rows
+
+    sc.parallelize(range(800), 8).mapPartitionsWithIndex(retry_early_attempts).count()
+
+
+# speculationWaste: after a balanced job, the last SLOW_TASKS of SPEC_TASKS tasks
+# are slow: the original attempt sleeps SLOW_ORIGINAL_SECONDS and a speculative
+# copy sleeps SLOW_COPY_SECONDS, the rest SPEC_FAST_SECONDS. Speculation copies a
+# slow task once half the stage is done and it has run past
+# spark.speculation.minTaskRuntime (4 s, set by the scenario), but the original
+# finishes first and the copy is killed, so each copy is a loser that ran from
+# its launch until the original ended. Task slots beside the originals (the
+# scenario gives workers 2 and 3 six each) hold the copies: a copy runs on a
+# different host than its original, so one host with spare slots is not enough.
+SPEC_PRIOR_SECONDS = 250
+SPEC_TASKS = 40
+SLOW_TASKS = 6
+SPEC_FAST_SECONDS = 4
+SLOW_ORIGINAL_SECONDS = 30
+SLOW_COPY_SECONDS = 150
+SPEC_LOG_FLUSH_SECONDS = 15
+
+
+def run_speculated_tail(spark: SparkSession, args: argparse.Namespace) -> None:
+    sc = spark.sparkContext
+    balanced_work(sc, SPEC_PRIOR_SECONDS)
+
+    def slow_tail(index, rows):
+        if index < SPEC_TASKS - SLOW_TASKS:
+            time.sleep(SPEC_FAST_SECONDS)
+        elif TaskContext.get().attemptNumber() == 0:
+            time.sleep(SLOW_ORIGINAL_SECONDS)
+        else:
+            time.sleep(SLOW_COPY_SECONDS)
+        return rows
+
+    sc.parallelize(range(SPEC_TASKS * 10), SPEC_TASKS).mapPartitionsWithIndex(slow_tail).count()
+    # Spark kills the losing copies when the stage ends and their TaskEnd events arrive
+    # afterwards; stopping at once would leave them out of the event log.
+    time.sleep(SPEC_LOG_FLUSH_SECONDS)
+
+
+# smallFiles: SMALL_FILE_COUNT Parquet files of 100 rows each are written, then
+# read back; the average file is a few KB against the 3 MB floor.
+SMALL_FILE_COUNT = 5000
+SMALL_FILE_ROWS = SMALL_FILE_COUNT * 100
+
+
+def run_many_small_files(spark: SparkSession, args: argparse.Namespace) -> None:
+    path = f"{args.output_path}-small-files"
+    spark.range(SMALL_FILE_ROWS, numPartitions=SMALL_FILE_COUNT).write.mode("overwrite").parquet(path)
+    spark.read.parquet(path).agg(fn.count("*")).collect()
+
+
+# tinyTask: after a balanced job, TINY_TASKS tasks of a hundred rows each.
+TINY_PRIOR_SECONDS = 50
+TINY_TASK_ROWS = 2_400_000
+TINY_TASKS = 24_000
+
+
+def run_tiny_tasks(spark: SparkSession, args: argparse.Namespace) -> None:
+    balanced_work(spark.sparkContext, TINY_PRIOR_SECONDS, tasks=2)
+    write_noop(spark.range(TINY_TASK_ROWS, numPartitions=TINY_TASKS).select((fn.col("id") * 2).alias("x")))
+
+
+# nestedLoopJoin: after a balanced job, NL_FACT_ROWS rows in 3 tasks are joined
+# to a broadcast side of NL_DIM_ROWS rows on a band condition. With no equality
+# there is no hash join: every fact row is compared with every dim row, and the
+# matches (a 0.1% share of the pairs) are far more rows than either input. Three
+# tasks on two slots leave one slot idle for the last third of the stage.
+NL_PRIOR_SECONDS = 60
+NL_FACT_ROWS = 3_000_000
+NL_FACT_PARTITIONS = 3
+NL_DIM_ROWS = 13_500
+NL_VALUE_RANGE = 1_000_000
+NL_BAND = 1_000
+
+
+def run_band_join(spark: SparkSession, args: argparse.Namespace) -> None:
+    balanced_work(spark.sparkContext, NL_PRIOR_SECONDS, tasks=2)
+    fact = spark.range(NL_FACT_ROWS, numPartitions=NL_FACT_PARTITIONS).select(
+        fn.col("id").alias("fact_id"), (fn.rand() * NL_VALUE_RANGE).cast("long").alias("x")
+    )
+    dim = spark.range(NL_DIM_ROWS).select((fn.rand() * NL_VALUE_RANGE).cast("long").alias("y"))
+    write_noop(fact.join(fn.broadcast(dim), (fn.col("x") - fn.col("y")).between(0, NL_BAND)))
+
+
+# underBroadcast: a sort-merge join forced with a hint, though the dimension side
+# is far under spark.sql.autoBroadcastJoinThreshold (raised in the scenario's
+# confs), so the threshold is not what stopped the broadcast.
+UB_DIM_ROWS = 3_000_000
+UB_DIM_PAYLOAD_COLUMNS = 8
+UB_FACT_ROWS = 8_000_000
+UB_FACT_PAYLOAD_COLUMNS = 4
+
+
+def run_hinted_merge_join(spark: SparkSession, args: argparse.Namespace) -> None:
+    dim = spark.range(UB_DIM_ROWS).withColumnRenamed("id", "join_key")
+    for i in range(UB_DIM_PAYLOAD_COLUMNS):
+        dim = dim.withColumn(f"dim_{i}", fn.rand())
+    fact = build_fact_df(spark, UB_FACT_ROWS, "none", UB_DIM_ROWS, UB_FACT_PAYLOAD_COLUMNS)
+    write_noop(fact.join(dim.hint("merge"), on="join_key"))
+
+
+SAVINGS_SCENARIOS = {
+    "hot-key": run_hot_key,
+    "few-big-partitions": run_few_big_partitions,
+    "retry-chain": run_retry_chain,
+    "speculated-tail": run_speculated_tail,
+    "many-small-files": run_many_small_files,
+    "tiny-tasks": run_tiny_tasks,
+    "band-join": run_band_join,
+    "hinted-merge-join": run_hinted_merge_join,
+}
+
+
 def main() -> None:
     args = parse_args()
     builder = SparkSession.builder.appName("spark-event-corpus-workload")
@@ -368,6 +590,11 @@ def main() -> None:
         table_path = f"{args.output_path}-delta-table"
         seed_delta_table(spark, args.row_count, table_path)
         DML_SCENARIOS[args.dml](spark, args.row_count, table_path)
+        spark.stop()
+        return
+
+    if args.savings != "none":
+        SAVINGS_SCENARIOS[args.savings](spark, args)
         spark.stop()
         return
 

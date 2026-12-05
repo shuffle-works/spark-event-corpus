@@ -39,6 +39,7 @@ class Run:
     config: dict
     targets_detectors: list[str] = field(default_factory=list)
     known_misses: dict[str, str] = field(default_factory=dict)
+    known_saving_misses: dict[str, str] = field(default_factory=dict)
 
 
 def baseline_runs(versions: dict[str, str]) -> list[Run]:
@@ -63,12 +64,16 @@ class ScenarioTemplate:
     """targets_detectors lists the tags the scenario makes fire on its
     committed log. known_misses maps each tag the scenario was designed for
     but does not reach to why, with the measured distance from the floor, so
-    a miss is recorded instead of hidden or tuned away."""
+    a miss is recorded instead of hidden or tuned away. known_saving_misses
+    maps each detector rule (such as underBroadcast) whose estimated saving
+    the scenario was designed to make large, but does not, to the measured
+    reason."""
 
     id: str
     config: dict
     targets_detectors: list[str]
     known_misses: dict[str, str] = field(default_factory=dict)
+    known_saving_misses: dict[str, str] = field(default_factory=dict)
 
 
 # Scale knobs every pairwise row shares, on top of its L8 axes. The baseline
@@ -512,4 +517,140 @@ def dml_runs(latest_version: str) -> list[Run]:
             targets_detectors=t.targets_detectors,
         )
         for t in DML_SCENARIOS
+    ]
+
+
+# Savings scenarios: one run per detector, each sized so the detector fires with
+# a large estimated saving (tens of seconds, a good share of the run) and not a
+# fraction of a second. The workload for each is in SAVINGS_SCENARIOS in
+# workload/generate_events.py. They run on a cluster that fits a laptop: workers
+# of one CPU and 2 GB each, a 512 MB master and a 1.5 GB driver, with one 1-core
+# executor on each of two workers (spark.cores.max 2) unless a scenario says
+# otherwise. The time comes from long tasks, not from cores. AQE and dynamic
+# allocation are off so the plan and the executors stay as written.
+SAVINGS_MEMORY = {
+    "worker_cpu_limit": 1,
+    "worker_mem_limit": "2g",
+    "master_mem_limit": "512m",
+    "submit_mem_limit": "1536m",
+}
+SAVINGS_SPARK_CONFS = {
+    "spark.executor.memory": "1g",
+    "spark.executor.memoryOverhead": "384m",
+    "spark.driver.memory": "1g",
+    "spark.executor.cores": "1",
+    "spark.cores.max": "2",
+    "spark.default.parallelism": "8",
+}
+SAVINGS_CONFIG = {
+    **BASELINE_CONFIG, **SAVINGS_MEMORY,
+    "aqe": False, "dynamic_allocation": False,
+}
+
+
+def savings_config(mode: str, *, spark_confs: dict | None = None, **knobs) -> dict:
+    """A savings row's config. A spark_confs value of None drops the shared conf."""
+    confs = {**SAVINGS_SPARK_CONFS, **(spark_confs or {})}
+    confs = {key: value for key, value in confs.items() if value is not None}
+    return {**SAVINGS_CONFIG, "savings": mode, **knobs, "spark_confs": confs}
+
+
+# Scenarios whose tasks sleep or leave slots idle run 8 task slots on the same two
+# 1-CPU workers: the second worker advertises 6 (worker_2_cores) and executors
+# take every slot of their worker instead of one core.
+MANY_SLOT_CONFS = {"spark.executor.cores": None, "spark.cores.max": None}
+
+# Sleeping tasks hold no data, so three workers fit in the memory of two.
+SLEEPING_TASK_MEMORY = {
+    "spark.executor.memory": "512m",
+    "spark.executor.memoryOverhead": "256m",
+    "spark.driver.memory": "512m",
+}
+
+SAVINGS_SCENARIOS: list[ScenarioTemplate] = [
+    ScenarioTemplate(
+        id="savings-skew",
+        config=savings_config("hot-key", spark_confs=MANY_SLOT_CONFS, worker_2_cores=6, skew="injected"),
+        targets_detectors=["SKEW"],
+    ),
+    ScenarioTemplate(
+        id="savings-partition-sizing",
+        config=savings_config("few-big-partitions", spark_confs=MANY_SLOT_CONFS, worker_2_cores=6),
+        targets_detectors=["PART"],
+    ),
+    ScenarioTemplate(
+        id="savings-retry-waste",
+        config=savings_config("retry-chain", spark_confs=MANY_SLOT_CONFS, worker_2_cores=6),
+        targets_detectors=["RETRY"],
+    ),
+    ScenarioTemplate(
+        id="savings-speculation-waste",
+        config={
+            **savings_config(
+                "speculated-tail",
+                spark_confs={
+                    **MANY_SLOT_CONFS,
+                    "spark.speculation.minTaskRuntime": "4s",
+                    "spark.speculation.quantile": "0.5",
+                    # Sleeping tasks read no records, so the efficiency check would never copy them.
+                    "spark.speculation.efficiency.enabled": "false",
+                    **SLEEPING_TASK_MEMORY,
+                },
+                third_worker=True, worker_2_cores=6, worker_3_cores=6,
+                worker_mem_limit="1280m", submit_mem_limit="1g",
+            ),
+            "speculation": True,
+        },
+        targets_detectors=[],
+        known_misses={
+            "SPEC": "fires under sparkforensics 0.14.0 (120 s of core time over 6 losing copies) but "
+            "not under the pinned 0.2.4, which does not count the copies Spark kills after the stage ends",
+        },
+    ),
+    ScenarioTemplate(
+        id="savings-small-files",
+        # Thousands of tasks: a zstd event log is a tenth of the size.
+        config=savings_config("many-small-files", event_log_confs=_single_file("zstd")),
+        targets_detectors=["PLAN"],
+    ),
+    ScenarioTemplate(
+        id="savings-tiny-task",
+        config=savings_config("tiny-tasks", event_log_confs=_single_file("zstd")),
+        targets_detectors=["TINY"],
+    ),
+    ScenarioTemplate(
+        id="savings-nested-loop-join",
+        config=savings_config("band-join"),
+        targets_detectors=["PLAN"],
+    ),
+    ScenarioTemplate(
+        id="savings-under-broadcast",
+        config=savings_config(
+            "hinted-merge-join",
+            spark_confs={"spark.sql.autoBroadcastJoinThreshold": "2g"},
+        ),
+        targets_detectors=["PLAN"],
+        known_saving_misses={
+            "underBroadcast": "the estimate prices one broadcast of the build side at 125 MB/s "
+            "and only build sides up to 1 GiB are flagged, so it never exceeds 8.6 s, under the 30 s "
+            "a large saving needs; this 240 MB build side is scored 1.9 s on a 15 s run "
+            "(sparkforensics 0.14.0)",
+        },
+    ),
+]
+
+
+def savings_runs(latest_version: str) -> list[Run]:
+    return [
+        Run(
+            id=t.id,
+            spark_version=latest_version,
+            table_format="parquet",
+            scenario=t.id,
+            config=t.config,
+            targets_detectors=t.targets_detectors,
+            known_misses=t.known_misses,
+            known_saving_misses=t.known_saving_misses,
+        )
+        for t in SAVINGS_SCENARIOS
     ]
